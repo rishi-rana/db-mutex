@@ -1,5 +1,10 @@
 # postgres-mutex
 
+[![PyPI](https://img.shields.io/pypi/v/postgres-mutex.svg)](https://pypi.org/project/postgres-mutex/)
+[![Python versions](https://img.shields.io/pypi/pyversions/postgres-mutex.svg)](https://pypi.org/project/postgres-mutex/)
+[![CI](https://github.com/rishi-rana/postgres-mutex/actions/workflows/ci.yml/badge.svg)](https://github.com/rishi-rana/postgres-mutex/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/pypi/l/postgres-mutex.svg)](LICENSE)
+
 A distributed mutex for Postgres. One table, heartbeat-based liveness, automatic
 recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no etcd.
 
