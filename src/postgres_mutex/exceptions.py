@@ -1,10 +1,10 @@
-"""Exceptions raised by pgmutex."""
+"""Exceptions raised by postgres_mutex."""
 
 from __future__ import annotations
 
 
 class PgMutexError(Exception):
-    """Base class for all pgmutex errors."""
+    """Base class for all postgres_mutex errors."""
 
 
 class LockAcquisitionTimeout(PgMutexError):

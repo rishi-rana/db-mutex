@@ -1,4 +1,4 @@
-"""pgmutex: a zero-dependency distributed mutex for Postgres.
+"""postgres_mutex: a zero-dependency distributed mutex for Postgres.
 
 One table, heartbeat-based liveness, automatic recovery from crashed lock holders.
 No ZooKeeper, no Redis, no Consul, no etcd — if you already have Postgres, you

@@ -1,12 +1,12 @@
-"""Sync implementation: connection handling, acquire/release/heartbeat over psycopg 3."""
+"""Async implementation: mirrors _sync.py but over psycopg's AsyncConnection and asyncio."""
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
-import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from typing import Any, Protocol
 
 import psycopg
@@ -17,28 +17,27 @@ from ._config import MutexConfig
 from .exceptions import LockAcquisitionTimeout, LockNotHeldError
 from .metrics import MetricsHook, NullMetrics, safe_call
 
-logger = logging.getLogger("pgmutex")
+logger = logging.getLogger("postgres_mutex")
 
 
-class SyncConnectionPool(Protocol):
-    """Shape of ``psycopg_pool.ConnectionPool`` — matched structurally so pgmutex
-    doesn't need psycopg-pool as a hard dependency; any object with this method works.
+class AsyncConnectionPool(Protocol):
+    """Shape of ``psycopg_pool.AsyncConnectionPool`` — matched structurally so
+    postgres_mutex doesn't need psycopg-pool as a hard dependency.
     """
 
-    def connection(self, timeout: float | None = None) -> Any: ...  # context manager
+    def connection(self, timeout: float | None = None) -> Any: ...  # async context manager
 
 
-class SyncMutexCore:
-    """Does the actual SQL work, either over one dedicated connection (``dsn`` mode)
-    or by borrowing short-lived connections from a caller-supplied pool (``pool``
-    mode) — see ``Mutex.__init__``.
+class AsyncMutexCore:
+    """Async counterpart to ``SyncMutexCore``.
 
-    A background thread sends heartbeats while the lock is held. In ``dsn`` mode, all
-    queries against the single shared connection (from the main thread or the
-    heartbeat thread) go through ``_db_lock`` — psycopg connections are not safe for
-    concurrent use from multiple threads. In ``pool`` mode the lock is unnecessary
-    (each borrow gets its own connection) but harmless, so the same code path is used
-    for both to avoid maintaining two.
+    Either owns one dedicated connection (``dsn`` mode) or borrows short-lived
+    connections from a caller-supplied pool (``pool`` mode) — see ``Mutex.__init__``.
+    In ``dsn`` mode, a single asyncio task holds the connection and both issues
+    heartbeats and serves ad hoc queries (acquire/release); the asyncio.Lock below
+    just prevents two coroutines from interleaving queries on that one connection.
+    In ``pool`` mode the lock is unnecessary (each borrow gets its own connection)
+    but harmless, so the same code path is used for both.
     """
 
     def __init__(
@@ -47,78 +46,73 @@ class SyncMutexCore:
         metrics: MetricsHook | None,
         *,
         dsn: str | None = None,
-        pool: SyncConnectionPool | None = None,
+        pool: AsyncConnectionPool | None = None,
     ) -> None:
         self.dsn = dsn
         self.pool = pool
         self.config = config
         self.metrics = metrics or NullMetrics()
-        self._conn: psycopg.Connection[Any] | None = None
-        self._db_lock = threading.Lock()
-        self._heartbeat_thread: threading.Thread | None = None
-        self._stop_heartbeat = threading.Event()
+        self._conn: psycopg.AsyncConnection[Any] | None = None
+        self._db_lock = asyncio.Lock()
+        self._heartbeat_task: asyncio.Task[None] | None = None
         self._held = False
-        self._lost = threading.Event()
+        self._lost = asyncio.Event()
         self._last_alert_at = 0.0
 
-    # -- connection / schema -------------------------------------------------
-
-    def _connection(self) -> psycopg.Connection[Any]:
+    async def _connection(self) -> psycopg.AsyncConnection[Any]:
         """The dedicated dsn-mode connection, opened lazily. Not used in pool mode."""
         if self._conn is None or self._conn.closed:
             assert self.dsn is not None
-            self._conn = psycopg.connect(self.dsn, autocommit=True)
+            self._conn = await psycopg.AsyncConnection.connect(self.dsn, autocommit=True)
         return self._conn
 
-    @contextlib.contextmanager
-    def _borrow(self) -> Iterator[psycopg.Connection[Any]]:
+    @contextlib.asynccontextmanager
+    async def _borrow(self) -> AsyncIterator[psycopg.AsyncConnection[Any]]:
         """Yield a connection to run one operation against.
 
         dsn mode: yields the long-lived dedicated connection, unchanged after use.
-        pool mode: borrows one from the pool and returns it on exit — pgmutex never
+        pool mode: borrows one from the pool and returns it on exit — postgres_mutex never
         owns or closes a caller-supplied pool.
         """
         if self.pool is not None:
-            with self.pool.connection() as conn:
+            async with self.pool.connection() as conn:
                 yield conn
         else:
-            yield self._connection()
+            yield await self._connection()
 
-    def ensure_schema(self) -> None:
+    async def ensure_schema(self) -> None:
         query = sql.SQL(_sql.CREATE_TABLE).format(
             table=sql.Identifier(self.config.table),
             table_uq=sql.Identifier(f"{self.config.table}_uq"),
             table_chk=sql.Identifier(f"{self.config.table}_chk_locked"),
         )
-        with self._db_lock, self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(query)
+        async with self._db_lock, self._borrow() as conn, conn.cursor() as cur:
+            await cur.execute(query)
 
-    def close(self) -> None:
+    async def close(self) -> None:
         """Close the dedicated dsn-mode connection, if one was opened. In pool mode,
         this is a no-op — the pool belongs to the caller.
         """
-        self.stop_heartbeat()
-        with self._db_lock:
+        await self.stop_heartbeat()
+        async with self._db_lock:
             if self._conn is not None and not self._conn.closed:
-                self._conn.close()
+                await self._conn.close()
 
-    # -- core operations -------------------------------------------------
-
-    def try_acquire(self) -> bool:
+    async def try_acquire(self) -> bool:
         q_select = sql.SQL(_sql.SELECT_FOR_ACQUIRE).format(table=sql.Identifier(self.config.table))
         q_delete = sql.SQL(_sql.DELETE_ROW).format(table=sql.Identifier(self.config.table))
         q_insert = sql.SQL(_sql.INSERT_ROW).format(table=sql.Identifier(self.config.table))
         lock_params = {"lock_name": self.config.lock_name}
         insert_params = {"lock_name": self.config.lock_name, "instance_id": self.config.instance_id}
 
-        with self._db_lock, self._borrow() as conn:
+        async with self._db_lock, self._borrow() as conn:
             try:
-                with conn.transaction(), conn.cursor() as cur:
-                    cur.execute(q_select, lock_params)
-                    row = cur.fetchone()
+                async with conn.transaction(), conn.cursor() as cur:
+                    await cur.execute(q_select, lock_params)
+                    row = await cur.fetchone()
 
                     if row is None:
-                        cur.execute(q_insert, insert_params)
+                        await cur.execute(q_insert, insert_params)
                         acquired, reclaimed_from, holder, seconds_since = True, None, None, None
                     else:
                         holder, seconds_since = row
@@ -126,17 +120,16 @@ class SyncMutexCore:
                             seconds_since is not None
                             and seconds_since >= self.config.stale_threshold
                         ):
-                            cur.execute(q_delete, lock_params)
-                            cur.execute(q_insert, insert_params)
+                            await cur.execute(q_delete, lock_params)
+                            await cur.execute(q_insert, insert_params)
                             acquired, reclaimed_from = True, holder
                         else:
                             acquired, reclaimed_from = False, None
             except psycopg.errors.UniqueViolation:
-                # SELECT ... FOR UPDATE only serializes against a row that already
-                # exists — when the lock is free, two contenders can both see "no
-                # row" and both attempt INSERT. The UNIQUE constraint is still the
-                # source of truth: exactly one wins, and the loser just lost a race,
-                # not an error. Treat it the same as ordinary contention.
+                # See SyncMutexCore.try_acquire: SELECT ... FOR UPDATE can't serialize
+                # two contenders racing to INSERT a lock row that doesn't exist yet.
+                # The UNIQUE constraint still guarantees exactly one wins; the loser
+                # just lost a race, not an error.
                 acquired, reclaimed_from, holder, seconds_since = False, None, None, None
 
         if not acquired:
@@ -152,7 +145,7 @@ class SyncMutexCore:
             return False
 
         self._held = True
-        self._lost.clear()
+        self._lost = asyncio.Event()
         if reclaimed_from is not None:
             safe_call(
                 self.metrics,
@@ -162,7 +155,7 @@ class SyncMutexCore:
                 previous_holder=reclaimed_from,
             )
             logger.warning(
-                "pgmutex: reclaimed lock %r from stale holder %r (instance %r)",
+                "postgres_mutex: reclaimed lock %r from stale holder %r (instance %r)",
                 self.config.lock_name,
                 reclaimed_from,
                 self.config.instance_id,
@@ -185,7 +178,8 @@ class SyncMutexCore:
         self._last_alert_at = now
 
         logger.warning(
-            "pgmutex: lock %r held by %r with no heartbeat for %.1fs (alert threshold %.1fs)",
+            "postgres_mutex: lock %r held by %r with no heartbeat for %.1fs "
+            "(alert threshold %.1fs)",
             self.config.lock_name,
             holder,
             seconds_since,
@@ -199,13 +193,13 @@ class SyncMutexCore:
             seconds_since_heartbeat=seconds_since,
         )
 
-    def heartbeat(self) -> None:
+    async def heartbeat(self) -> None:
         query = sql.SQL(_sql.HEARTBEAT).format(table=sql.Identifier(self.config.table))
         params = {"lock_name": self.config.lock_name, "instance_id": self.config.instance_id}
         start = time.monotonic()
-        with self._db_lock, self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(query, params)
-            row = cur.fetchone()
+        async with self._db_lock, self._borrow() as conn, conn.cursor() as cur:
+            await cur.execute(query, params)
+            row = await cur.fetchone()
         elapsed = time.monotonic() - start
 
         if row is None:
@@ -221,13 +215,13 @@ class SyncMutexCore:
             seconds=elapsed,
         )
 
-    def release(self) -> None:
-        self.stop_heartbeat()
+    async def release(self) -> None:
+        await self.stop_heartbeat()
         query = sql.SQL(_sql.RELEASE).format(table=sql.Identifier(self.config.table))
         params = {"lock_name": self.config.lock_name, "instance_id": self.config.instance_id}
-        with self._db_lock, self._borrow() as conn, conn.cursor() as cur:
-            cur.execute(query, params)
-            row = cur.fetchone()
+        async with self._db_lock, self._borrow() as conn, conn.cursor() as cur:
+            await cur.execute(query, params)
+            row = await cur.fetchone()
 
         self._held = False
         if row is None:
@@ -240,48 +234,47 @@ class SyncMutexCore:
             instance_id=self.config.instance_id,
         )
 
-    # -- background heartbeat thread -------------------------------------------------
+    # -- background heartbeat task -------------------------------------------------
 
     def start_heartbeat(self) -> None:
-        if self._heartbeat_thread is not None:
+        if self._heartbeat_task is not None:
             return
-        self._stop_heartbeat.clear()
-        self._heartbeat_thread = threading.Thread(
-            target=self._heartbeat_loop,
-            name=f"pgmutex-heartbeat-{self.config.lock_name}",
-            daemon=True,
-        )
-        self._heartbeat_thread.start()
+        self._heartbeat_task = asyncio.ensure_future(self._heartbeat_loop())
 
-    def stop_heartbeat(self) -> None:
-        self._stop_heartbeat.set()
-        thread, self._heartbeat_thread = self._heartbeat_thread, None
-        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
-            thread.join(timeout=self.config.heartbeat_interval)
+    async def stop_heartbeat(self) -> None:
+        task, self._heartbeat_task = self._heartbeat_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
-    def _heartbeat_loop(self) -> None:
-        while not self._stop_heartbeat.wait(self.config.heartbeat_interval):
-            try:
-                self.heartbeat()
-            except LockNotHeldError:
-                logger.error(
-                    "pgmutex: lost lock %r (instance %r) — heartbeat missed the "
-                    "stale window and another instance reclaimed it",
-                    self.config.lock_name,
-                    self.config.instance_id,
-                )
-                return
-            except Exception:
-                logger.exception(
-                    "pgmutex: heartbeat failed for lock %r (instance %r); will retry",
-                    self.config.lock_name,
-                    self.config.instance_id,
-                )
+    async def _heartbeat_loop(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(self.config.heartbeat_interval)
+                try:
+                    await self.heartbeat()
+                except LockNotHeldError:
+                    logger.error(
+                        "postgres_mutex: lost lock %r (instance %r) — heartbeat missed the "
+                        "stale window and another instance reclaimed it",
+                        self.config.lock_name,
+                        self.config.instance_id,
+                    )
+                    return
+                except Exception:
+                    logger.exception(
+                        "postgres_mutex: heartbeat failed for lock %r (instance %r); will retry",
+                        self.config.lock_name,
+                        self.config.instance_id,
+                    )
+        except asyncio.CancelledError:
+            raise
 
     # -- blocking wait -------------------------------------------------
 
-    def acquire(self, blocking: bool, timeout: float | None) -> bool:
-        if self.try_acquire():
+    async def acquire(self, blocking: bool, timeout: float | None) -> bool:
+        if await self.try_acquire():
             self.start_heartbeat()
             return True
         if not blocking:
@@ -291,7 +284,7 @@ class SyncMutexCore:
         while True:
             if deadline is not None and time.monotonic() >= deadline:
                 raise LockAcquisitionTimeout(self.config.lock_name, timeout)  # type: ignore[arg-type]
-            time.sleep(self.config.poll_interval)
-            if self.try_acquire():
+            await asyncio.sleep(self.config.poll_interval)
+            if await self.try_acquire():
                 self.start_heartbeat()
                 return True

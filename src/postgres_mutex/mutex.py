@@ -16,7 +16,7 @@ from ._config import MutexConfig, default_instance_id
 from ._sync import SyncConnectionPool, SyncMutexCore
 from .metrics import MetricsHook
 
-logger = logging.getLogger("pgmutex")
+logger = logging.getLogger("postgres_mutex")
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -227,7 +227,7 @@ class Mutex:
                 with target.acquire(blocking=blocking, timeout=timeout) as acquired:
                     if not acquired:
                         logger.info(
-                            "pgmutex: skipping %s — lock %r held elsewhere",
+                            "postgres_mutex: skipping %s — lock %r held elsewhere",
                             func.__name__,
                             target.lock_name,
                         )
@@ -278,7 +278,7 @@ class Mutex:
                 async with target.acquire_async(blocking=blocking, timeout=timeout) as acquired:
                     if not acquired:
                         logger.info(
-                            "pgmutex: skipping %s — lock %r held elsewhere",
+                            "postgres_mutex: skipping %s — lock %r held elsewhere",
                             func.__name__,
                             target.lock_name,
                         )
