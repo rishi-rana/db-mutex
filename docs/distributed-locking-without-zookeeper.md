@@ -1,4 +1,4 @@
-# Why We Replaced ZooKeeper with a Postgres Table
+# You Don't Need ZooKeeper for Distributed Locking — Just the Postgres You Already Have
 
 Every backend eventually needs the same primitive: run this job on exactly one
 instance at a time. A nightly report. A poller that shouldn't fire twice. A
@@ -6,16 +6,28 @@ reconciliation job that would corrupt data if two copies raced each other. The
 need is boring and universal, which is exactly why it's strange how heavy the
 usual answers are.
 
+To be precise about scope up front: ZooKeeper does a lot more than this —
+service discovery, config distribution, group membership, general-purpose
+coordination primitives. This isn't a case study in replacing ZooKeeper
+wholesale. It's about the one slice of what it's often reached for —
+"make sure only one instance of this job runs at a time" — and why that
+one slice doesn't need a coordination service at all if you already run a
+database.
+
 I ran into this building a high-throughput webhook delivery system. Multiple
 dispatcher instances pulled from a shared queue, and a handful of jobs — retry
 sweeps, dead-letter reconciliation, per-tenant rate-limit resets — needed a
-single owner at a time, not five instances stepping on each other. The
-"correct" answers all involved bringing in infrastructure we didn't otherwise
-need:
+single owner at a time, not five instances stepping on each other. Nothing
+else about the system needed coordinating — no service discovery, no shared
+config, no cluster membership — just this one lock. And yet the "correct"
+answers people reach for by default all involve infrastructure sized for a
+much bigger problem:
 
 - **ZooKeeper / Consul / etcd** — solid, battle-tested, and a second
   distributed system to operate, monitor, and page someone about at 3am,
-  just so a cron-ish job doesn't double-fire.
+  just so a cron-ish job doesn't double-fire. All of it earns its keep if
+  you need service discovery or cluster coordination too. None of it earns
+  its keep if locking is the *only* thing you need.
 - **Redis Redlock** — if you already run Redis, tempting. But Redlock's
   correctness under partition and clock skew has been
   [litigated in public](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)
@@ -27,9 +39,13 @@ need:
   connection just hangs.
 
 We already had Postgres. Every service already talked to it. The job that
-needed coordinating was itself writing to Postgres. Adding a coordination
-service to solve a problem Postgres could solve directly felt backwards. So
-we didn't.
+needed coordinating was itself writing to Postgres. Standing up a
+coordination service to get one primitive — mutual exclusion — out of a tool
+built for a much broader job felt backwards when the database that was
+already sitting underneath everything could give us that one primitive
+directly. So instead
+of reaching outward for more infrastructure, we looked at what the
+infrastructure we already had could do.
 
 ## The insight: let a UNIQUE constraint be the mutex
 
