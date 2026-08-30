@@ -46,6 +46,15 @@ Issues = "https://github.com/rishi-rana/pgmutex/issues"
 [tool.hatch.build.targets.wheel]
 packages = ["src/pgmutex"]
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
+
 [tool.mypy]
 strict = true
 files = ["src/pgmutex"]
