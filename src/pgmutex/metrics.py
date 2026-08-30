@@ -1,8 +1,8 @@
 """Metrics hook interface.
 
-pg-mutex has no hard dependency on any metrics backend. Instead it defines a small
+pgmutex has no hard dependency on any metrics backend. Instead it defines a small
 protocol that Prometheus (``prometheus_client``), OpenTelemetry, statsd, or a
-homegrown metrics object can all satisfy without pg-mutex knowing about any of them.
+homegrown metrics object can all satisfy without pgmutex knowing about any of them.
 
 Every method is called synchronously and must not raise — a broken metrics backend
 should never take down the lock. ``Mutex`` wraps every call in a best-effort try/except.

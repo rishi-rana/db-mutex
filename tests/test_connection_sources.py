@@ -10,7 +10,7 @@ import asyncio
 import pytest
 from psycopg_pool import AsyncConnectionPool, ConnectionPool
 
-from pg_mutex import Mutex
+from pgmutex import Mutex
 
 
 def test_missing_connection_source_raises():
@@ -40,7 +40,7 @@ def test_acquire_release_via_sync_pool(dsn):
             assert acquired is True
         assert mutex.held is False
 
-        # pool is still open and usable after Mutex is done with it — pg-mutex never
+        # pool is still open and usable after Mutex is done with it — pgmutex never
         # closes a pool it doesn't own.
         with pool.connection() as conn, conn.cursor() as cur:
             cur.execute("SELECT 1")

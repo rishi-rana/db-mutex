@@ -22,7 +22,7 @@ import time
 
 import pytest
 
-from pg_mutex import LockNotHeldError
+from pgmutex import LockNotHeldError
 
 
 def test_short_partition_heals_before_stale_threshold(mutex_factory):

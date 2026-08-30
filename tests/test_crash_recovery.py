@@ -115,7 +115,7 @@ def test_reclaimed_lock_reports_previous_holder(mutex_factory):
 
 
 def test_original_holder_cannot_release_after_being_reclaimed(mutex_factory):
-    from pg_mutex import LockNotHeldError
+    from pgmutex import LockNotHeldError
 
     crashed = mutex_factory("release-after-reclaim-lock")
     _simulate_crash(crashed)

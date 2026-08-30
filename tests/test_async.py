@@ -5,7 +5,7 @@ import contextlib
 
 import pytest
 
-from pg_mutex import LockAcquisitionTimeout, Mutex
+from pgmutex import LockAcquisitionTimeout, Mutex
 
 
 def make_async_mutex(dsn: str, lock_name: str, **kwargs: object) -> Mutex:

@@ -17,11 +17,11 @@ from ._config import MutexConfig
 from .exceptions import LockAcquisitionTimeout, LockNotHeldError
 from .metrics import MetricsHook, NullMetrics, safe_call
 
-logger = logging.getLogger("pg_mutex")
+logger = logging.getLogger("pgmutex")
 
 
 class SyncConnectionPool(Protocol):
-    """Shape of ``psycopg_pool.ConnectionPool`` — matched structurally so pg-mutex
+    """Shape of ``psycopg_pool.ConnectionPool`` — matched structurally so pgmutex
     doesn't need psycopg-pool as a hard dependency; any object with this method works.
     """
 
@@ -75,7 +75,7 @@ class SyncMutexCore:
         """Yield a connection to run one operation against.
 
         dsn mode: yields the long-lived dedicated connection, unchanged after use.
-        pool mode: borrows one from the pool and returns it on exit — pg-mutex never
+        pool mode: borrows one from the pool and returns it on exit — pgmutex never
         owns or closes a caller-supplied pool.
         """
         if self.pool is not None:
@@ -162,7 +162,7 @@ class SyncMutexCore:
                 previous_holder=reclaimed_from,
             )
             logger.warning(
-                "pg_mutex: reclaimed lock %r from stale holder %r (instance %r)",
+                "pgmutex: reclaimed lock %r from stale holder %r (instance %r)",
                 self.config.lock_name,
                 reclaimed_from,
                 self.config.instance_id,
@@ -185,7 +185,7 @@ class SyncMutexCore:
         self._last_alert_at = now
 
         logger.warning(
-            "pg_mutex: lock %r held by %r with no heartbeat for %.1fs (alert threshold %.1fs)",
+            "pgmutex: lock %r held by %r with no heartbeat for %.1fs (alert threshold %.1fs)",
             self.config.lock_name,
             holder,
             seconds_since,
@@ -248,7 +248,7 @@ class SyncMutexCore:
         self._stop_heartbeat.clear()
         self._heartbeat_thread = threading.Thread(
             target=self._heartbeat_loop,
-            name=f"pg-mutex-heartbeat-{self.config.lock_name}",
+            name=f"pgmutex-heartbeat-{self.config.lock_name}",
             daemon=True,
         )
         self._heartbeat_thread.start()
@@ -265,7 +265,7 @@ class SyncMutexCore:
                 self.heartbeat()
             except LockNotHeldError:
                 logger.error(
-                    "pg_mutex: lost lock %r (instance %r) — heartbeat missed the "
+                    "pgmutex: lost lock %r (instance %r) — heartbeat missed the "
                     "stale window and another instance reclaimed it",
                     self.config.lock_name,
                     self.config.instance_id,
@@ -273,7 +273,7 @@ class SyncMutexCore:
                 return
             except Exception:
                 logger.exception(
-                    "pg_mutex: heartbeat failed for lock %r (instance %r); will retry",
+                    "pgmutex: heartbeat failed for lock %r (instance %r); will retry",
                     self.config.lock_name,
                     self.config.instance_id,
                 )

@@ -1,8 +1,8 @@
-# pg-mutex — Project Context
+# pgmutex — Project Context
 
 ## What this project is
 
-`pg-mutex` is a zero-dependency distributed mutex for Postgres. One table, heartbeat-based liveness, automatic recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no etcd.
+`pgmutex` is a zero-dependency distributed mutex for Postgres. One table, heartbeat-based liveness, automatic recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no etcd.
 
 **Elevator pitch:** A distributed lock you can add to any Postgres-backed service in five minutes, without introducing new infrastructure.
 
@@ -55,7 +55,7 @@ On graceful shutdown, delete the lock row so the next instance can acquire immed
 
 ```python
 # Python — context manager
-from pg_mutex import Mutex
+from pgmutex import Mutex
 
 mutex = Mutex(dsn="postgres://...", lock_name="nightly-report-job")
 
@@ -108,7 +108,7 @@ def run_the_job(): ...
 ## Language & packaging
 
 - **Language:** Python (or Go — decide before starting)
-- **Python packaging:** `pyproject.toml`, publish to PyPI as `pg-mutex`
+- **Python packaging:** `pyproject.toml`, publish to PyPI as `pgmutex`
 - **Min supported:** Python 3.10+, Postgres 12+
 - **Postgres driver:** `psycopg` (v3) for sync, `asyncpg` for async — or a single driver with both APIs
 

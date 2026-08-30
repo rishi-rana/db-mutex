@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from pg_mutex import LockAcquisitionTimeout, LockNotHeldError
+from pgmutex import LockAcquisitionTimeout, LockNotHeldError
 
 
 def test_acquire_when_free(mutex_factory):

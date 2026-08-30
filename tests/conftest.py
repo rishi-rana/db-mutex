@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import pytest
 from testcontainers.community.postgres import PostgresContainer
 
-from pg_mutex import Mutex
+from pgmutex import Mutex
 
 POSTGRES_IMAGE = os.environ.get("PG_MUTEX_TEST_POSTGRES_IMAGE", "postgres:16-alpine")
 

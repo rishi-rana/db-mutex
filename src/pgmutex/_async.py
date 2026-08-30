@@ -17,12 +17,12 @@ from ._config import MutexConfig
 from .exceptions import LockAcquisitionTimeout, LockNotHeldError
 from .metrics import MetricsHook, NullMetrics, safe_call
 
-logger = logging.getLogger("pg_mutex")
+logger = logging.getLogger("pgmutex")
 
 
 class AsyncConnectionPool(Protocol):
     """Shape of ``psycopg_pool.AsyncConnectionPool`` — matched structurally so
-    pg-mutex doesn't need psycopg-pool as a hard dependency.
+    pgmutex doesn't need psycopg-pool as a hard dependency.
     """
 
     def connection(self, timeout: float | None = None) -> Any: ...  # async context manager
@@ -71,7 +71,7 @@ class AsyncMutexCore:
         """Yield a connection to run one operation against.
 
         dsn mode: yields the long-lived dedicated connection, unchanged after use.
-        pool mode: borrows one from the pool and returns it on exit — pg-mutex never
+        pool mode: borrows one from the pool and returns it on exit — pgmutex never
         owns or closes a caller-supplied pool.
         """
         if self.pool is not None:
@@ -155,7 +155,7 @@ class AsyncMutexCore:
                 previous_holder=reclaimed_from,
             )
             logger.warning(
-                "pg_mutex: reclaimed lock %r from stale holder %r (instance %r)",
+                "pgmutex: reclaimed lock %r from stale holder %r (instance %r)",
                 self.config.lock_name,
                 reclaimed_from,
                 self.config.instance_id,
@@ -178,7 +178,7 @@ class AsyncMutexCore:
         self._last_alert_at = now
 
         logger.warning(
-            "pg_mutex: lock %r held by %r with no heartbeat for %.1fs (alert threshold %.1fs)",
+            "pgmutex: lock %r held by %r with no heartbeat for %.1fs (alert threshold %.1fs)",
             self.config.lock_name,
             holder,
             seconds_since,
@@ -255,7 +255,7 @@ class AsyncMutexCore:
                     await self.heartbeat()
                 except LockNotHeldError:
                     logger.error(
-                        "pg_mutex: lost lock %r (instance %r) — heartbeat missed the "
+                        "pgmutex: lost lock %r (instance %r) — heartbeat missed the "
                         "stale window and another instance reclaimed it",
                         self.config.lock_name,
                         self.config.instance_id,
@@ -263,7 +263,7 @@ class AsyncMutexCore:
                     return
                 except Exception:
                     logger.exception(
-                        "pg_mutex: heartbeat failed for lock %r (instance %r); will retry",
+                        "pgmutex: heartbeat failed for lock %r (instance %r); will retry",
                         self.config.lock_name,
                         self.config.instance_id,
                     )

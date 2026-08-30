@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "pg-mutex"
+name = "pgmutex"
 version = "0.1.0"
 description = "A distributed mutex for Postgres. One table, heartbeat-based liveness, automatic crash recovery. No ZooKeeper, no Redis."
 readme = "README.md"
@@ -39,16 +39,16 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/rishi-rana/pg-mutex"
-Repository = "https://github.com/rishi-rana/pg-mutex"
-Issues = "https://github.com/rishi-rana/pg-mutex/issues"
+Homepage = "https://github.com/rishi-rana/pgmutex"
+Repository = "https://github.com/rishi-rana/pgmutex"
+Issues = "https://github.com/rishi-rana/pgmutex/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pg_mutex"]
+packages = ["src/pgmutex"]
 
 [tool.mypy]
 strict = true
-files = ["src/pg_mutex"]
+files = ["src/pgmutex"]
 
 [tool.ruff]
 line-length = 100
@@ -62,7 +62,7 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 
 [tool.coverage.run]
-source = ["src/pg_mutex"]
+source = ["src/pgmutex"]
 
 [tool.coverage.report]
 fail_under = 90
