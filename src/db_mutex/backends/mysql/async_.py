@@ -47,7 +47,7 @@ class AsyncMutexCore(_core.AsyncCoreBase):
 
     async def _connection(self) -> Any:
         """The dedicated dsn-mode connection, opened lazily. Not used in pool mode."""
-        if self._conn is None or self._conn.closed():
+        if self._conn is None or not self._conn.connected:
             assert self.dsn is not None
             self._conn = await asyncmy.connect(
                 **parse_mysql_dsn(self.dsn),
@@ -78,7 +78,7 @@ class AsyncMutexCore(_core.AsyncCoreBase):
     async def close(self) -> None:
         await self.stop_heartbeat()
         async with self._db_lock:
-            if self._conn is not None and not self._conn.closed():
+            if self._conn is not None and self._conn.connected:
                 self._conn.close()
 
     async def _do_try_acquire(self) -> _core.AcquireOutcome:

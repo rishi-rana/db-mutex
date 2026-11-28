@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "db-mutex"
-version = "0.3.0"
+version = "0.3.1"
 description = "A distributed mutex for Postgres or MySQL. One table, heartbeat-based liveness, automatic crash recovery. No ZooKeeper, no Redis."
 readme = "README.md"
 license = { text = "MIT" }
@@ -30,6 +30,7 @@ dependencies = ["psycopg[binary]>=3.1"]
 pool = ["psycopg-pool>=3.1"]
 mysql = ["pymysql>=1.1"]
 mysql-async = ["asyncmy>=0.2"]
+mysql-pool = ["dbutils>=3.0"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.24",
@@ -38,6 +39,7 @@ dev = [
     "psycopg-pool>=3.1",
     "pymysql>=1.1",
     "asyncmy>=0.2",
+    "dbutils>=3.0",
     "types-pymysql>=1.1",
     "mypy>=1.10",
     "ruff>=0.6",
@@ -63,6 +65,10 @@ include = [
 [tool.mypy]
 strict = true
 files = ["src/db_mutex"]
+
+[[tool.mypy.overrides]]
+module = "dbutils.*"
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 100

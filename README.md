@@ -95,7 +95,24 @@ mutex = Mutex(dsn="mysql://user:pass@host:3306/dbname", lock_name="nightly-repor
 ```
 
 Requires MySQL >= 8.0.16 (needed for `CHECK` constraints to actually be enforced).
-Pool mode (`pool=`/`async_pool=`) isn't wired up for MySQL yet — only `dsn`.
+
+Pool mode works the same way it does for Postgres — PyMySQL has no built-in pool,
+so `db_mutex.backends.mysql.pool` provides thin helpers:
+
+```bash
+pip install db-mutex[mysql,mysql-pool]           # sync pool (DBUtils)
+pip install db-mutex[mysql-async]                # async pool (asyncmy ships its own)
+```
+
+```python
+from db_mutex.backends.mysql.pool import create_sync_pool, create_async_pool
+
+pool = create_sync_pool("mysql://user:pass@host:3306/dbname")  # owned by your app
+mutex = Mutex(lock_name="nightly-report-job", pool=pool, backend="mysql")
+
+async_pool = await create_async_pool("mysql://user:pass@host:3306/dbname")
+mutex = Mutex(lock_name="nightly-report-job", async_pool=async_pool, backend="mysql")
+```
 
 ## How it works
 

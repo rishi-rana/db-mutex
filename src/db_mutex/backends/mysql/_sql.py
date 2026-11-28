@@ -4,7 +4,9 @@ Mirrors ``backends/postgres/_sql.py`` with the dialect differences spelled out b
 (see the project plan for the full rationale):
 
 - No ``RETURNING`` on UPDATE/DELETE — callers check ``cursor.rowcount`` instead.
-- ``TIMESTAMPDIFF(SECOND, ...)`` in place of ``EXTRACT(EPOCH FROM ...)``.
+- ``TIMESTAMPDIFF(MICROSECOND, ...) / 1000000`` in place of ``EXTRACT(EPOCH FROM
+  ...)`` — ``TIMESTAMPDIFF(SECOND, ...)`` truncates to whole seconds, which silently
+  breaks any threshold finer than 1s (e.g. this project's own fast test fixtures).
 - ``DATETIME(6)`` + explicit ``UTC_TIMESTAMP()`` in place of ``TIMESTAMPTZ`` +
   ``now()``, so a connection's session ``time_zone`` is never load-bearing.
 - Backtick identifier quoting (handled by ``quote_identifier`` below, not psycopg's
@@ -42,7 +44,8 @@ CREATE TABLE IF NOT EXISTS {table} (
 # row exists and how stale it is.
 SELECT_FOR_ACQUIRE = """
 SELECT instance_id,
-       TIMESTAMPDIFF(SECOND, last_heartbeat, UTC_TIMESTAMP(6)) AS seconds_since_heartbeat
+       TIMESTAMPDIFF(MICROSECOND, last_heartbeat, UTC_TIMESTAMP(6)) / 1000000
+           AS seconds_since_heartbeat
 FROM {table}
 WHERE lock_name = %(lock_name)s
 FOR UPDATE

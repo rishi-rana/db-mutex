@@ -115,7 +115,20 @@ scheme. Postgres remains the reference backend and the default. See
 `src/db_mutex/backends/_core.py` for the shared heartbeat/acquire control flow
 both backends run through (so they can't drift apart on locking logic). MySQL
 drivers: PyMySQL (sync), asyncmy (async) — both optional extras
-(`db-mutex[mysql]` / `[mysql-async]`).
+(`db-mutex[mysql]` / `[mysql-async]`). Pool mode (`pool=`/`async_pool=`) is
+supported via `db_mutex.backends.mysql.pool` (`create_sync_pool` wraps DBUtils'
+`PooledDB`, which already matches the pool protocol as-is; `create_async_pool`
+adapts asyncmy's `acquire()`/`release()` pool to the `.connection()` shape the
+protocol expects) — `[mysql-pool]` extra for the sync side.
+
+**Capability parity is a hard requirement, not an optional nice-to-have**: every
+backend db-mutex supports must offer the same capabilities as the others —
+sync + async, `dsn` + `pool`/`async_pool`, the full dual-threshold crash-recovery
+behavior — proven by the *same* parametrized test suite running unmodified
+against it (see `tests/conftest.py`'s `backend` fixture), not a backend-specific
+subset with the gaps documented away. A new backend's plan must account for this
+up front; don't defer a capability "for later" the way MySQL pool mode briefly
+was.
 
 ## Language & packaging
 
