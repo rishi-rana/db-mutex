@@ -22,7 +22,7 @@ import time
 
 import pytest
 
-from postgres_mutex import LockNotHeldError
+from db_mutex import LockNotHeldError
 
 
 def test_short_partition_heals_before_stale_threshold(mutex_factory):

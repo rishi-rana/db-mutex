@@ -18,7 +18,7 @@ import os
 import statistics
 import time
 
-from postgres_mutex import Mutex
+from db_mutex import Mutex
 
 ITERATIONS = 1000
 WARMUP = 100

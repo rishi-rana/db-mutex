@@ -11,12 +11,12 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import ParamSpec, TypeVar
 
-from ._async import AsyncConnectionPool, AsyncMutexCore
 from ._config import MutexConfig, default_instance_id
-from ._sync import SyncConnectionPool, SyncMutexCore
+from .backends import BackendName, backend_from_dsn, resolve_async_core, resolve_sync_core
+from .backends._core import AsyncConnectionPool, AsyncCoreBase, SyncConnectionPool, SyncCoreBase
 from .metrics import MetricsHook
 
-logger = logging.getLogger("postgres_mutex")
+logger = logging.getLogger("db_mutex")
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -62,6 +62,11 @@ class Mutex:
             instead of ``dsn``.
         async_pool: a ``psycopg_pool.AsyncConnectionPool`` to borrow async
             connections from, instead of ``dsn``.
+        backend: ``"postgres"`` or ``"mysql"``. If omitted, inferred from the
+            ``dsn`` scheme (``postgres://``/``postgresql://`` or ``mysql://``);
+            defaults to ``"postgres"`` if that can't be inferred (e.g. a
+            scheme-less ``pool``/``async_pool`` with no ``dsn``). MySQL support
+            requires the ``db-mutex[mysql]`` extra and MySQL >= 8.0.16.
         instance_id: identifies this process as the holder. Defaults to
             ``<hostname>-<random>``; set explicitly if you want stable, recognizable
             IDs in logs and alerts (e.g. ``f"{hostname}-pid{os.getpid()}"``).
@@ -83,6 +88,7 @@ class Mutex:
         *,
         pool: SyncConnectionPool | None = None,
         async_pool: AsyncConnectionPool | None = None,
+        backend: BackendName | None = None,
         instance_id: str | None = None,
         table: str = "mutex_lock",
         heartbeat_interval: float = 10.0,
@@ -96,6 +102,10 @@ class Mutex:
         self.dsn = dsn
         self.pool = pool
         self.async_pool = async_pool
+        resolved_backend = backend
+        if resolved_backend is None and dsn is not None:
+            resolved_backend = backend_from_dsn(dsn)
+        self.backend: BackendName = resolved_backend or "postgres"
         self.config = MutexConfig(
             lock_name=lock_name,
             instance_id=instance_id or default_instance_id(),
@@ -106,8 +116,8 @@ class Mutex:
             poll_interval=poll_interval,
         )
         self.metrics = metrics
-        self._sync_core: SyncMutexCore | None = None
-        self._async_core: AsyncMutexCore | None = None
+        self._sync_core: SyncCoreBase | None = None
+        self._async_core: AsyncCoreBase | None = None
 
     # -- properties -------------------------------------------------
 
@@ -133,24 +143,26 @@ class Mutex:
 
     # -- lazy core accessors -------------------------------------------------
 
-    def _sync(self) -> SyncMutexCore:
+    def _sync(self) -> SyncCoreBase:
         if self._sync_core is None:
             if self.dsn is None and self.pool is None:
                 raise ValueError(
                     "this Mutex has no sync connection source configured "
                     "(pass dsn or pool) — only async_pool was given"
                 )
-            self._sync_core = SyncMutexCore(self.config, self.metrics, dsn=self.dsn, pool=self.pool)
+            core_cls = resolve_sync_core(self.backend)
+            self._sync_core = core_cls(self.config, self.metrics, dsn=self.dsn, pool=self.pool)
         return self._sync_core
 
-    def _async(self) -> AsyncMutexCore:
+    def _async(self) -> AsyncCoreBase:
         if self._async_core is None:
             if self.dsn is None and self.async_pool is None:
                 raise ValueError(
                     "this Mutex has no async connection source configured "
                     "(pass dsn or async_pool) — only pool was given"
                 )
-            self._async_core = AsyncMutexCore(
+            core_cls = resolve_async_core(self.backend)
+            self._async_core = core_cls(
                 self.config, self.metrics, dsn=self.dsn, pool=self.async_pool
             )
         return self._async_core
@@ -227,7 +239,7 @@ class Mutex:
                 with target.acquire(blocking=blocking, timeout=timeout) as acquired:
                     if not acquired:
                         logger.info(
-                            "postgres_mutex: skipping %s — lock %r held elsewhere",
+                            "db_mutex: skipping %s — lock %r held elsewhere",
                             func.__name__,
                             target.lock_name,
                         )
@@ -278,7 +290,7 @@ class Mutex:
                 async with target.acquire_async(blocking=blocking, timeout=timeout) as acquired:
                     if not acquired:
                         logger.info(
-                            "postgres_mutex: skipping %s — lock %r held elsewhere",
+                            "db_mutex: skipping %s — lock %r held elsewhere",
                             func.__name__,
                             target.lock_name,
                         )
@@ -313,6 +325,7 @@ class Mutex:
         sibling.dsn = self.dsn
         sibling.pool = self.pool
         sibling.async_pool = self.async_pool
+        sibling.backend = self.backend
         sibling.config = overrides
         sibling.metrics = self.metrics
         sibling._sync_core = None

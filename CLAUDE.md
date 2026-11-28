@@ -1,10 +1,10 @@
-# postgres-mutex — Project Context
+# db-mutex — Project Context
 
 ## What this project is
 
-`postgres-mutex` is a zero-dependency distributed mutex for Postgres. One table, heartbeat-based liveness, automatic recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no etcd.
+`db-mutex` is a zero-dependency distributed mutex for Postgres or MySQL. One table, heartbeat-based liveness, automatic recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no etcd.
 
-**Elevator pitch:** A distributed lock you can add to any Postgres-backed service in five minutes, without introducing new infrastructure.
+**Elevator pitch:** A distributed lock you can add to any Postgres- or MySQL-backed service in five minutes, without introducing new infrastructure.
 
 ## Why it exists
 
@@ -55,7 +55,7 @@ On graceful shutdown, delete the lock row so the next instance can acquire immed
 
 ```python
 # Python — context manager
-from postgres_mutex import Mutex
+from db_mutex import Mutex
 
 mutex = Mutex(dsn="postgres://...", lock_name="nightly-report-job")
 
@@ -103,12 +103,24 @@ def run_the_job(): ...
 - No read/write locks (single mutex only)
 - No lock hierarchies
 - No cross-database coordination
-- No MySQL / SQLite in v1 (Postgres only)
+- No SQLite (no path to real concurrent multi-process locking there)
+
+## Backends (added post-v1)
+
+MySQL (>= 8.0.16, for enforced `CHECK` constraints) shipped as a second backend
+behind the same `Mutex` API — one package, pluggable backends, not a sibling
+package — selected via `backend="postgres"|"mysql"` or sniffed from the `dsn`
+scheme. Postgres remains the reference backend and the default. See
+`src/db_mutex/backends/` for the per-backend SQL dialect and driver code, and
+`src/db_mutex/backends/_core.py` for the shared heartbeat/acquire control flow
+both backends run through (so they can't drift apart on locking logic). MySQL
+drivers: PyMySQL (sync), asyncmy (async) — both optional extras
+(`db-mutex[mysql]` / `[mysql-async]`).
 
 ## Language & packaging
 
 - **Language:** Python (or Go — decide before starting)
-- **Python packaging:** `pyproject.toml`, publish to PyPI as `postgres-mutex`
+- **Python packaging:** `pyproject.toml`, publish to PyPI as `db-mutex`
 - **Min supported:** Python 3.10+, Postgres 12+
 - **Postgres driver:** `psycopg` (v3) for sync, `asyncpg` for async — or a single driver with both APIs
 
@@ -121,7 +133,8 @@ def run_the_job(): ...
 
 ## CI expectations
 
-- GitHub Actions: lint (`ruff`), type-check (`mypy`), tests against Postgres 12/14/16
+- GitHub Actions: lint (`ruff`), type-check (`mypy`), tests against Postgres
+  12/14/16 and MySQL 8.0/8.4 (matrix product with supported Python versions)
 - Coverage threshold: 90%+ on core module
 - All PRs require green CI
 

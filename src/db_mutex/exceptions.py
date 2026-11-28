@@ -1,13 +1,13 @@
-"""Exceptions raised by postgres_mutex."""
+"""Exceptions raised by db_mutex."""
 
 from __future__ import annotations
 
 
-class PgMutexError(Exception):
-    """Base class for all postgres_mutex errors."""
+class DbMutexError(Exception):
+    """Base class for all db_mutex errors."""
 
 
-class LockAcquisitionTimeout(PgMutexError):
+class LockAcquisitionTimeout(DbMutexError):
     """Raised when a blocking ``acquire()`` times out before the lock frees up."""
 
     def __init__(self, lock_name: str, timeout: float) -> None:
@@ -16,7 +16,7 @@ class LockAcquisitionTimeout(PgMutexError):
         super().__init__(f"timed out after {timeout}s waiting to acquire lock {lock_name!r}")
 
 
-class LockNotHeldError(PgMutexError):
+class LockNotHeldError(DbMutexError):
     """Raised by ``release()`` or ``heartbeat()`` when the caller is not the current holder.
 
     This happens when the lock was stolen out from under an instance because its

@@ -21,7 +21,7 @@ import os
 import threading
 import time
 
-from postgres_mutex import LockAcquisitionTimeout, Mutex
+from db_mutex import LockAcquisitionTimeout, Mutex
 
 DURATION_SECONDS = 5.0
 HOLD_SECONDS = 0.005  # simulated critical section

@@ -1,24 +1,25 @@
-# postgres-mutex
+# db-mutex
 
-[![PyPI](https://img.shields.io/pypi/v/postgres-mutex.svg)](https://pypi.org/project/postgres-mutex/)
-[![Python versions](https://img.shields.io/pypi/pyversions/postgres-mutex.svg)](https://pypi.org/project/postgres-mutex/)
-[![CI](https://github.com/rishi-rana/postgres-mutex/actions/workflows/ci.yml/badge.svg)](https://github.com/rishi-rana/postgres-mutex/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/pypi/l/postgres-mutex.svg)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/db-mutex.svg)](https://pypi.org/project/db-mutex/)
+[![Python versions](https://img.shields.io/pypi/pyversions/db-mutex.svg)](https://pypi.org/project/db-mutex/)
+[![CI](https://github.com/rishi-rana/db-mutex/actions/workflows/ci.yml/badge.svg)](https://github.com/rishi-rana/db-mutex/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/pypi/l/db-mutex.svg)](LICENSE)
 
-A distributed mutex for Postgres. One table, heartbeat-based liveness, automatic
-recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no etcd.
+A distributed mutex for Postgres or MySQL. One table, heartbeat-based liveness,
+automatic recovery from crashed lock holders. No ZooKeeper, no Redis, no Consul, no
+etcd.
 
-If you already have Postgres, you shouldn't need any of those just to run a job on
-exactly one instance at a time.
+If you already have Postgres or MySQL, you shouldn't need any of those just to run a
+job on exactly one instance at a time.
 
 ## Quickstart
 
 ```bash
-pip install postgres-mutex
+pip install db-mutex
 ```
 
 ```python
-from postgres_mutex import Mutex
+from db_mutex import Mutex
 
 mutex = Mutex(dsn="postgres://user:pass@host/db", lock_name="nightly-report-job")
 mutex.create_schema()  # creates the mutex_lock table if it doesn't exist; idempotent
@@ -60,7 +61,7 @@ keyword form (`"host=localhost dbname=mydb user=me password=secret"`), partial D
 filled in from `PGHOST` / `PGPORT` / `PGUSER` / `PGPASSWORD` / `PGDATABASE` /
 `PGSSLMODE`, and `.pgpass` for passwords you don't want in the DSN at all. Where that
 string comes from — an env var, a secrets manager, a config file — is up to you;
-postgres-mutex just needs a valid one.
+db-mutex just needs a valid one.
 
 **`pool` / `async_pool`** — if your app already manages a `psycopg_pool`
 `ConnectionPool` / `AsyncConnectionPool` (e.g. sitting in front of pgbouncer),
@@ -78,7 +79,23 @@ mutex = Mutex(lock_name="nightly-report-job", pool=pool)
 
 Pass `async_pool` instead (or as well, if the same lock is driven from both sync and
 async code) for `acquire_async` / `heartbeat_async` / `release_async`. Requires the
-`psycopg-pool` package (`pip install postgres-mutex[pool]`).
+`psycopg-pool` package (`pip install db-mutex[pool]`).
+
+### MySQL
+
+Pass a `mysql://` DSN (or `backend="mysql"` explicitly) — everything else about the
+API is identical:
+
+```bash
+pip install db-mutex[mysql]       # sync; add [mysql-async] for acquire_async
+```
+
+```python
+mutex = Mutex(dsn="mysql://user:pass@host:3306/dbname", lock_name="nightly-report-job")
+```
+
+Requires MySQL >= 8.0.16 (needed for `CHECK` constraints to actually be enforced).
+Pool mode (`pool=`/`async_pool=`) isn't wired up for MySQL yet — only `dsn`.
 
 ## How it works
 
@@ -178,9 +195,9 @@ best-effort try/except.
 
 | | Extra infra? | Survives a crash cleanly? | Blocks other queries? | Notes |
 |---|---|---|---|---|
-| **postgres-mutex** | No — uses Postgres you already have | Yes — heartbeat + dual-threshold auto-release | No | Single table, ~one round trip per acquire |
+| **db-mutex** | No — uses Postgres you already have | Yes — heartbeat + dual-threshold auto-release | No | Single table, ~one round trip per acquire |
 | **Redis Redlock** | Yes — Redis (ideally 5 independent nodes) | Depends on TTL tuning | No | Correctness has been [actively debated](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html) for multi-node deployments |
-| **ShedLock** | No extra infra, but adds a dependency + its own table conventions | Yes, similar TTL model | No | Good option if you're already on it; postgres-mutex is a smaller, dependency-light alternative |
+| **ShedLock** | No extra infra, but adds a dependency + its own table conventions | Yes, similar TTL model | No | Good option if you're already on it; db-mutex is a smaller, dependency-light alternative |
 | **`SELECT ... FOR UPDATE`** | No | No — a crashed holder's transaction rollback releases it, but a hung connection holds the lock indefinitely and blocks readers | Yes — blocks queries waiting on the row/table | Simplest option for short critical sections inside one transaction; not a good fit for "hold across a long job" |
 | **ZooKeeper / Consul / etcd** | Yes — a whole coordination service to run and operate | Yes — ephemeral nodes / sessions | No | Correct and battle-tested, but a lot of infrastructure for "run this job on one instance" |
 
@@ -211,13 +228,13 @@ best-effort try/except.
 - No read/write locks — single mutex only
 - No lock hierarchies
 - No cross-database coordination
-- Postgres only (MySQL/SQLite not planned for v1)
+- No SQLite
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest              # spins up real Postgres via testcontainers — needs Docker
+pytest              # spins up real Postgres + MySQL via testcontainers — needs Docker
 ruff check .
 mypy
 ```
