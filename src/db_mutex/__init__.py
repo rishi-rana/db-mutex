@@ -10,7 +10,7 @@ from .exceptions import DbMutexError, LockAcquisitionTimeout, LockNotHeldError
 from .metrics import MetricsHook, NullMetrics
 from .mutex import Mutex
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
 
 __all__ = [
     "Mutex",

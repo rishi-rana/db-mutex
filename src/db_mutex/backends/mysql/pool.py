@@ -17,13 +17,15 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import asyncmy
 import pymysql
 from dbutils.pooled_db import PooledDB
 
 from ._dsn import parse_mysql_dsn
+
+if TYPE_CHECKING:
+    import asyncmy
 
 
 def create_sync_pool(
@@ -51,6 +53,8 @@ class AsyncMySQLPool:
     """
 
     def __init__(self, pool: asyncmy.Pool) -> None:
+        # asyncmy is only a hard import here, inside the async-pool code path — the
+        # sync pool (create_sync_pool, above) must work without it installed.
         self._pool = pool
 
     @contextlib.asynccontextmanager
@@ -70,6 +74,8 @@ async def create_async_pool(
     dsn: str, *, minsize: int = 1, maxsize: int = 10, **kwargs: Any
 ) -> AsyncMySQLPool:
     """An ``AsyncMySQLPool`` wired up for asyncmy from a ``mysql://`` dsn."""
+    import asyncmy  # deliberately lazy import; see AsyncMySQLPool.__init__
+
     pool = await asyncmy.create_pool(
         minsize=minsize, maxsize=maxsize, **parse_mysql_dsn(dsn), **kwargs
     )

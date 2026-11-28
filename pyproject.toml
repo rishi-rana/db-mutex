@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "db-mutex"
-version = "0.3.1"
+version = "0.3.2"
 description = "A distributed mutex for Postgres or MySQL. One table, heartbeat-based liveness, automatic crash recovery. No ZooKeeper, no Redis."
 readme = "README.md"
 license = { text = "MIT" }
