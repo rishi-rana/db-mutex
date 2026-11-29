@@ -1,4 +1,4 @@
-# You Don't Need ZooKeeper, Redis, or etcd to Run a Job on One Instance — Just a Table
+# A Distributed Lock Is Just a UNIQUE Constraint
 
 Every backend eventually needs the same primitive: run this job on exactly one
 instance at a time. A nightly report. A poller that shouldn't fire twice. A
