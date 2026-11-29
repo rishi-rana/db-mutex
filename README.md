@@ -167,8 +167,14 @@ Mutex(
     dsn: str | None = None,               # or pass pool / async_pool instead
     lock_name: str,
     *,
-    pool: psycopg_pool.ConnectionPool | None = None,
-    async_pool: psycopg_pool.AsyncConnectionPool | None = None,
+    backend: Literal["postgres", "mysql"] | None = None,  # sniffed from dsn's
+                                                           # scheme if omitted;
+                                                           # required when only
+                                                           # pool/async_pool is given
+    pool: SyncConnectionPool | None = None,       # psycopg_pool.ConnectionPool,
+                                                   # dbutils.pooled_db.PooledDB, ...
+    async_pool: AsyncConnectionPool | None = None,  # psycopg_pool.AsyncConnectionPool,
+                                                     # db_mutex.backends.mysql.pool.AsyncMySQLPool, ...
     instance_id: str | None = None,       # default: "<hostname>-<random>"
     table: str = "mutex_lock",
     heartbeat_interval: float = 10.0,
@@ -178,6 +184,11 @@ Mutex(
     metrics: MetricsHook | None = None,
 )
 ```
+
+`pool`/`async_pool` accept anything satisfying `db_mutex.backends._core`'s
+`SyncConnectionPool`/`AsyncConnectionPool` protocol (just a `.connection()` context
+manager) — not a fixed list of classes, so a conforming pool from either backend's
+driver stack works.
 
 - `mutex.acquire(blocking=False, timeout=None)` — sync context manager, yields `bool`
 - `mutex.acquire_async(blocking=True, timeout=None)` — async context manager
@@ -217,6 +228,23 @@ best-effort try/except.
 | **ShedLock** | No extra infra, but adds a dependency + its own table conventions | Yes, similar TTL model | No | Good option if you're already on it; db-mutex is a smaller, dependency-light alternative |
 | **`SELECT ... FOR UPDATE`** | No | No — a crashed holder's transaction rollback releases it, but a hung connection holds the lock indefinitely and blocks readers | Yes — blocks queries waiting on the row/table | Simplest option for short critical sections inside one transaction; not a good fit for "hold across a long job" |
 | **ZooKeeper / Consul / etcd** | Yes — a whole coordination service to run and operate | Yes — ephemeral nodes / sessions | No | Correct and battle-tested, but a lot of infrastructure for "run this job on one instance" |
+
+## Benchmarks
+
+Measured against real Postgres 16 and MySQL 8.0 in local Docker containers (no
+mocking) — see [`benchmarks/`](benchmarks/) for methodology and full numbers.
+
+| | uncontended acquire+release (mean) | throughput, default `poll_interval` |
+|---|---|---|
+| **Postgres** | 0.71 ms | ~100 hand-offs/sec, flat across 1-32 competing instances |
+| **MySQL** | 2.31 ms | ~107 hand-offs/sec, flat across 1-32 competing instances |
+
+The gap between backends tracks the driver, not the locking logic — both run the
+identical SQL shape; psycopg ships a C-accelerated extension, PyMySQL is pure
+Python. Throughput stays essentially flat as contenders increase because polling
+isn't synchronized across instances (see `benchmarks/README.md` for why) — that's
+the reason `poll_interval` defaults to a relaxed 0.5s rather than something
+aggressive.
 
 ## Failure modes, explicitly
 
